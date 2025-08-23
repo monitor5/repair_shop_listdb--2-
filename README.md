@@ -1,378 +1,166 @@
-# 수리점 관리 시스템 (Repair Shop Management System)
+# 📋 List Management System
 
+수리점 접수·현황 관리를 위한 경량 웹 애플리케이션. 프론트엔드와 백엔드를 하나의 컨테이너로 빌드/운영하며, 선택적으로 Nginx 리버스 프록시를 사용할 수 있습니다.
 
-## 📋 프로젝트 개요
-수리점에서 고객 수리 접수 및 현황을 실시간으로 관리할 수 있는 인트라넷 전용 웹 시스템
+## ✅ 현재 상태 요약 (이전 문서 대비 주요 변경점)
+- **DB**: PostgreSQL 가정 → 현재는 기본값으로 SQLite 사용 (`./test.db` 또는 컨테이너 내부 `/app/data/repair_shop.db`).
+- **엔드포인트 경로**: `/api/health` 제공. CRUD는 `/repair_requests/` 및 `/service_center/` 루트 경로에 존재(이전 문서의 `/api/*`와 다름).
+- **프론트엔드 정적 파일**: Docker 빌드 시 `frontend/dist`가 `backend/static`로 복사되어 FastAPI가 루트(`/`)에서 서빙.
+- **배포 방식**: 단일 Docker 이미지에 FE/BE 포함. `docker-compose.yml`에 Nginx는 선택적 프로파일(`production`).
+- **실시간**: Socket.IO는 `/socket.io` 경로. 프론트 설정은 `frontend/src/config.ts`에서 포트 8000 백엔드로 연결.
 
-- **작성일**: 2025년 8월 12일
-- **버전**: v1.0
-- **대상**: 개발팀 및 시스템 관리자
-- **목적**: 실시간 데이터 관리, 차트/테이블 표시, XLSX 다운로드, 인쇄 지원
-- **운영 환경**: 사내 인트라넷 (외부 인터넷 접근 불가)
+## 🚀 빠른 시작
 
-## 🚀 기술 스택
-- **Frontend**: React + TypeScript + Ant Design
+### Windows
+```bash
+deploy.bat
+```
+
+### Linux/macOS
+```bash
+chmod +x deploy.sh
+./deploy.sh
+```
+
+### 접속
+- **웹 인터페이스**: http://localhost:8000
+- **API 문서 (FastAPI 기본 docs 비활성화 시 미표시일 수 있음)**: http://localhost:8000/docs
+- **헬스체크**: http://localhost:8000/api/health
+
+## 🧱 아키텍처
+- **Frontend**: React + TypeScript + Vite + Ant Design
 - **Backend**: FastAPI + SQLAlchemy + Socket.IO
-- **Database**: PostgreSQL (운영) / SQLite (개발)
+- **Database**: SQLite (기본)
 - **Container**: Docker + Docker Compose
-- **Charts**: Chart.js
-- **File Export**: SheetJS (xlsx)
-- **Real-time**: WebSocket (Socket.IO)
+- **옵션**: Nginx 리버스 프록시(프로덕션 프로파일)
+
+정적 프론트엔드 빌드는 Docker 멀티스테이지에서 생성되어 최종 이미지의 `./static`으로 복사되고, FastAPI가 루트 경로로 서빙합니다.
 
 ## 📁 프로젝트 구조
 ```
-bongr/
-├── backend/                    # FastAPI 백엔드
-│   ├── app/
-│   │   ├── __init__.py
-│   │   └── main.py            # 메인 애플리케이션 (Socket.IO 포함)
-│   ├── Dockerfile
-│   └── requirements.txt       # Python 의존성
-├── frontend/                   # React + TypeScript 프론트엔드
-│   ├── src/
-│   │   ├── App.tsx
-│   │   ├── App.css
-│   │   ├── index.tsx
-│   │   └── index.css
-│   ├── public/
-│   │   └── index.html         # 인쇄 최적화 스타일 포함
-│   ├── Dockerfile
-│   ├── package.json           # Node.js 의존성
-│   └── tsconfig.json          # TypeScript 설정
-├── database/
-│   └── schema.sql             # 완전한 DB 스키마 (샘플 데이터 포함)
-├── docker/
-│   └── nginx/
-│       ├── nginx.conf
-│       └── conf.d/default.conf # 프록시 설정
-├── docs/
-│   └── DEPLOYMENT.md          # 배포 가이드
-├── docker-compose.yml         # 전체 서비스 오케스트레이션
-├── .gitignore                 # Git 제외 파일
-└── README.md                  # 프로젝트 문서
+배포 실험/
+├── backend/
+│   ├── main.py            # FastAPI 앱, Socket.IO, 정적 서빙
+│   ├── models.py          # SQLAlchemy 모델 (ServiceCenter, RepairRequest)
+│   ├── schemas.py         # Pydantic 스키마
+│   ├── database.py        # SQLite 연결 (기본: ./test.db)
+│   └── requirements.txt   # 백엔드 의존성
+├── frontend/
+│   ├── src/config.ts      # API/Socket 연결 설정 (http://<host>:8000)
+│   └── ...                # Vite 기반 FE 소스
+├── Dockerfile             # FE/BE 멀티스테이지 빌드
+├── docker-compose.yml     # 앱 서비스(+ 선택적 Nginx) 오케스트레이션
+├── nginx.conf             # Nginx 리버스 프록시 설정 (옵션)
+├── deploy.sh / deploy.bat # 원클릭 배포 스크립트
+└── README.md
 ```
 
-## 🖥️ 시스템 환경 정보
+## ⚙️ 환경 변수
+컨테이너 실행 시 다음이 기본 설정됩니다.
+- `PYTHONPATH=/app`
+- `DATABASE_URL=sqlite:///data/repair_shop.db` (compose 파일에서 설정)
 
-### 개발/테스트 환경
-- **운영체제**: Windows 11
-- **아키텍처**: x86_64 (64-bit)
-- **호스트명**: DESKTOP-FGURF2P
-- **사용자**: uhyun
+로컬 `backend/database.py`는 기본적으로 `sqlite:///./test.db`를 사용합니다. Docker로 실행 시 compose의 `DATABASE_URL`이 적용되고 볼륨 `./data:/app/data`에 DB가 저장됩니다.
 
-### 하드웨어 사양
-- **CPU**: AMD Eng Sample: 100-000000057-04_31/22_N(EPYC 7452 ES) (64 cores)
-- **메모리**: 224GB RAM
-- **디스크**: 1007GB (사용량: 37GB, 가용: 919GB)
+## 🗄️ 데이터베이스
+- 기본: SQLite
+- 파일 위치: 로컬 개발은 `backend/test.db` (상대경로 `./test.db`), Docker 실행은 `./data/repair_shop.db`
+- 마이그레이션: 앱 시작 시 간단한 스키마 보정 체크 수행(구 스키마 감지 메시지 출력 가능)
 
-### 네트워크 환경
-- **환경**: 인트라넷 전용 (외부 인터넷 접근 차단)
+## 🔌 API 개요
+백엔드 루트는 포트 8000입니다.
 
-## 🛠️ 설치된 개발 도구
+- 헬스체크
+  - `GET /api/health` → `{ "status": "ok" }`
 
-### 핵심 개발 도구
-| 도구명 | 버전 | 설치 경로 | 용도 |
-|--------|------|----------|------|
-| **Node.js** | v20.19.4 | `/usr/bin/node` | 프론트엔드 개발 및 빌드 |
-| **npm** | 10.8.2 | `/usr/bin/npm` | JavaScript 패키지 관리 |
-| **Python** | 3.12.3 | `/usr/bin/python3` | FastAPI 백엔드 개발 |
-| **pip** | 24.0 | `/usr/bin/pip3` | Python 패키지 관리 |
-| **Git** | 2.43.0 | `/usr/bin/git` | 버전 관리 |
+- 수리 접수(RepairRequest)
+  - `POST /repair_requests/`
+  - `GET /repair_requests/`
+  - `GET /repair_requests/{receipt_number}`
+  - `PUT /repair_requests/{receipt_number}`
+  - `DELETE /repair_requests/{receipt_number}`
 
-### 컨테이너 도구
-| 도구명 | 버전 | 설치 경로 | 용도 |
-|--------|------|----------|------|
-| **Docker** | 28.3.3 | `/usr/bin/docker` | 컨테이너화 |
-| **Docker Compose** | v2.39.1 | `/usr/libexec/docker/cli-plugins/docker-compose` | 멀티 컨테이너 관리 |
+- 서비스 센터(ServiceCenter)
+  - `GET /service_center/` (없으면 기본값 생성)
+  - `PUT /service_center/{id}`
 
-### 데이터베이스
-| 도구명 | 버전 | 설치 경로 | 용도 |
-|--------|------|----------|------|
-| **PostgreSQL** | 16.9 | `/usr/bin/psql` | 메인 데이터베이스 |
+- 실시간 업데이트
+  - Socket.IO 네임스페이스: `/socket.io`
+  - 서버가 CRUD 이후 `update` 이벤트 브로드캐스트
 
-## 🔧 개발 환경 설정
+## 🧪 수동 실행 (개발)
 
-### 1. 시스템 준비
-
-#### 필수 도구 설치 (이미 완료됨)
-```bash
-# 시스템 업데이트
-sudo apt update && sudo apt upgrade -y
-
-# Node.js 설치 (NodeSource 레포지토리)
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-sudo apt install -y nodejs
-
-# Python 및 개발 도구 설치
-sudo apt install -y python3-pip python3-venv python3-dev build-essential
-
-# 데이터베이스 설치
-sudo apt install -y postgresql postgresql-contrib sqlite3
-
-# Docker 설치
-curl -fsSL https://get.docker.com -o get-docker.sh
-sudo sh get-docker.sh
-sudo usermod -aG docker $USER
-
-# Git 설치 (기본 포함)
-sudo apt install -y git
-```
-
-#### Docker 설치 확인
-```bash
-docker --version
-docker-compose --version
-```
-
-### 2. 의존성 설치
-
-#### 백엔드 설정
+### 백엔드만 실행
 ```bash
 cd backend
 python -m venv venv
-source venv/bin/activate  # Linux/Mac
+source venv/bin/activate  # Windows: venv\Scripts\activate
 pip install -r requirements.txt
+uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-#### 프론트엔드 설정
+### 프론트엔드 개발 서버
 ```bash
 cd frontend
 npm install
+npm run dev
 ```
+프론트는 기본적으로 `http://<host>:8000` 백엔드에 연결하도록 설정되어 있습니다(`frontend/src/config.ts`).
 
-### 3. 데이터베이스 설정
+## 🐳 Docker로 실행 (권장)
+
+### 빌드 및 실행
 ```bash
-# PostgreSQL 서비스 시작
-sudo systemctl start postgresql
-sudo systemctl enable postgresql
-```
-
-## 🚀 애플리케이션 실행
-
-### Docker Compose 사용 (권장)
-
-#### 개발 환경 실행
-```bash
-# 전체 서비스 시작
+# 최초 또는 업데이트 시
+docker-compose build
 docker-compose up -d
 
-# 로그 확인
+# 상태 및 로그
+docker-compose ps
 docker-compose logs -f
 ```
 
-#### 운영 환경 실행
+### 프로덕션(Nginx 포함) 실행
 ```bash
-# Nginx 포함 운영 환경
 docker-compose --profile production up -d
-
-# 서비스 상태 확인
-docker-compose ps
 ```
+Nginx는 80/443 포트를 노출하며, 백엔드 `repair-shop-app:8000`으로 프록시합니다. WebSocket(`/socket.io`)과 `/api/`에 대한 프록시/레이트리밋이 설정되어 있습니다.
 
-### 개별 실행
+## 🧰 배포 스크립트
+- Windows: `deploy.bat`
+- Linux/macOS: `deploy.sh`
 
-#### 백엔드 실행
-```bash
-cd backend
-source venv/bin/activate
-uvicorn app.main:socket_app --reload --host 0.0.0.0 --port 8000
-```
+두 스크립트 모두 Docker/Docker Compose 존재 여부를 확인하고, `data` 디렉토리를 생성 후 빌드·실행까지 자동화합니다.
 
-#### 프론트엔드 실행
-```bash
-cd frontend
-npm start
-```
+## 🗂️ 주요 기능
+- 수리 접수 데이터 CRUD
+- 실시간 데이터 동기화(Socket.IO)
+- 검색/필터링, XLSX 다운로드, 인쇄 지원(프론트 의존성 포함)
+- 반응형 UI
 
-## 🌐 서비스 접속
+## 🔒 보안/운영 참고
+- Nginx 사용 시 기본 보안 헤더 및 gzip, rate limit 설정 포함(`nginx.conf`).
+- 방화벽, 인증, HTTPS(인증서 마운트)는 운영 환경 정책에 맞춰 별도 구성 필요.
 
-### 애플리케이션 URL
-- **프론트엔드**: 
-  - 개발: http://localhost:3000
-  - 운영: http://localhost
-- **백엔드 API**: http://localhost:8000
-- **API 문서**: http://localhost:8000/api/docs
+## ❗ 문제 해결
+- 포트 충돌 확인
+  - Windows: `netstat -ano | findstr :8000`
+  - Linux/macOS: `sudo netstat -tulpn | grep :8000`
+- 컨테이너 재시작/정리
+  - `docker-compose restart`
+  - `docker-compose down && docker-compose up -d`
+- 로그 확인: `docker-compose logs -f`
 
-### 헬스 체크
-```bash
-# 백엔드 헬스 체크
-curl http://localhost:8000/health
-
-# 데이터베이스 연결 확인
-docker-compose exec postgres psql -U repairshop -d repair_shop_db -c "SELECT 1;"
-```
-
-## 📊 주요 기능
-- ✅ 수리 접수 데이터 CRUD
-- ✅ 실시간 데이터 동기화 (WebSocket)
-- ✅ 검색 및 필터링
-- ✅ 차트 및 통계 대시보드
-- ✅ Excel (XLSX) 다운로드
-- ✅ 인쇄 기능
-- ✅ 반응형 UI
-- ✅ 한국어 지원
-
-## 📋 성능 요구사항
-
-### 시스템 성능
-- **응답 시간**: 
-  - 페이지 로딩: 3초 이내
-  - 데이터 조회: 1초 이내
-  - 실시간 동기화: 500ms 이내
-- **동시 사용자**: 최대 30명
-- **데이터 용량**: 연간 20,000건 기준
-
-### 현재 테스트 환경 vs 요구사항
-| 항목 | 최소 요구사항 | 현재 테스트 환경 | 상태 |
-|------|---------------|------------------|------|
-| CPU | 2 cores | 64 cores | ✅ 충분 |
-| 메모리 | 4GB | 109GB | ✅ 충분 |
-| 디스크 | 100GB | 919GB 가용 | ✅ 충분 |
-| OS | Ubuntu 20.04+ | Ubuntu 24.04.3 LTS | ✅ 충분 |
-
-## 🔧 문제 해결
-
-### 일반적인 문제
-
-#### 포트 충돌
-```bash
-# 사용 중인 포트 확인
-sudo netstat -tulpn | grep :8000
-sudo netstat -tulpn | grep :3000
-
-# 프로세스 종료
-sudo kill -9 <PID>
-```
-
-#### 데이터베이스 연결 오류
-```bash
-# PostgreSQL 상태 확인
-sudo systemctl status postgresql
-
-# 컨테이너 로그 확인
-docker-compose logs postgres
-```
-
-#### 권한 문제
-```bash
-# Docker 그룹 추가
-sudo usermod -aG docker $USER
-newgrp docker
-
-# 파일 권한 수정
-chmod +x scripts/*.sh
-```
-
-### 컨테이너 재시작
-```bash
-# 특정 서비스 재시작
-docker-compose restart backend
-docker-compose restart frontend
-
-# 전체 재시작
-docker-compose down
-docker-compose up -d
-```
-
-## 📊 모니터링
-
-### 로그 확인
-```bash
-# 실시간 로그 모니터링
-docker-compose logs -f --tail=100
-
-# 특정 서비스 로그
-docker-compose logs backend
-docker-compose logs postgres
-```
-
-### 리소스 사용량
-```bash
-# 컨테이너 리소스 사용량
-docker stats
-
-# 시스템 리소스
-htop
-df -h
-```
-
-## 🔒 보안 설정
-
-### 네트워크 보안
-```bash
-# 방화벽 설정 (필요시)
-sudo ufw enable
-sudo ufw allow 80/tcp
-sudo ufw allow 443/tcp
-sudo ufw deny from any to any port 22
-```
-
-### 데이터베이스 보안
-```bash
-# PostgreSQL 비밀번호 변경
-docker-compose exec postgres psql -U repairshop -d repair_shop_db
-ALTER USER repairshop WITH PASSWORD 'new_secure_password';
-```
-
-## 📈 성능 최적화
-
-### Nginx 튜닝
-```nginx
-# worker_processes를 CPU 코어 수에 맞게 조정
-worker_processes auto;
-
-# 연결 수 증가
-worker_connections 2048;
-```
-
-### PostgreSQL 튜닝
-```sql
--- 메모리 설정 (available RAM의 25%)
-shared_buffers = '2GB'
-effective_cache_size = '8GB'
-
--- 동시 연결 수
-max_connections = 100
-```
-
-## 🔄 백업 및 복구
-
-### 데이터베이스 백업
-- **앱 내에서, 전체 데이터베이스를 다운로드 받고, 업로드 할 수 있도록 제작**
-- 앱 내에서, 데이터 베이스를 초기화 할 수 있는 버튼도 제공 (*설정창 내*)
-
-
-## 🎯 개발 일정
-- **Week 1**: 프로젝트 설정 + 기본 CRUD ✅
-- **Week 2**: 실시간 동기화 + 검색 기능
-- **Week 3**: Excel 다운로드 + 인쇄 기능
-- **Week 4**: 테스트 + 배포
-
-## 📝 데이터 구조
-
-### 수리 접수 데이터 항목
-| 필드명 | 데이터 타입 | 필수 여부 | 설명 |
-|--------|-------------|-----------|------|
-| 모델명 | TEXT | 필수 | 수리 대상 제품의 모델명 |
-| 이름 | TEXT | 필수 | 고객 이름 |
-| 제조번호(S/N) | TEXT | 필수 | 제품 시리얼 넘버 |
-| 주소 | TEXT | 필수 | 고객 주소 |
-| 전화번호 | TEXT | 필수 | 고객 연락처 |
-| 접수날짜 | DATE | 자동생성 | 수리 접수 일시 |
-| 고장내용 | TEXT | 필수 | 고장 증상 및 상세 내용 |
-
-## 📞 지원 및 연락처
-
-- **개발팀**: 010-5477-6060
-- **시스템 관리자**: uhyun@DESKTOP-FGURF2P
-- **환경 설정 완료일**: 2025년 8월 12일
 
 ## 📝 변경 이력
 
 | 날짜 | 버전 | 변경사항 | 작성자 |
 |------|------|----------|--------|
 | 2025-08-13 | v0.1 | 초기 환경 구성 및 프로젝트 생성 | uhyun |
-
+| 2025-08-16 | v0.9 | 배포 실험 start, 사용환경 테스트 | uhyun |
+| 2025-08-19 | v1.0 | 피드백 수용, 접수증 시스템 업데이트 | uhyun |
+| 2025-08-23 | v1.2 | 접수증 시스템, 데이터베이스 관리 시스템 | uhyun |
 ---
+List Management System — 간단하고 효율적인 리스트 관리 도구
 
-*수리점 관리 시스템 v1.0 - 인트라넷 전용 웹 애플리케이션*
+
